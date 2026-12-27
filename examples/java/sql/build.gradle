@@ -1,0 +1,123 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * License); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an AS IS BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * Purpose:
+ * Upstream Beam monorepo Gradle build script for the Beam SQL Java examples module.
+ * Teaches beginners how to add the `sdks:java:extensions:sql` extension and run SQL example tests across multiple Beam runners.
+ *
+ * Gradle / Apache Beam concepts used in this file:
+ * 1. plugins (java, org.apache.beam.module, shadow):
+ *    Applies standard Java compilation, Beam build conventions, and fat/uber JAR packaging support.
+ * 2. apply from: common.gradle:
+ *    Reuses shared runner configuration buckets (`directRunnerPreCommit`, `flinkRunnerPreCommit`, `sparkRunnerPreCommit`).
+ * 3. Beam SQL extension (`:sdks:java:extensions:sql`):
+ *    Provides `SqlTransform` so pipelines can query `PCollection`s using standard SQL syntax.
+ * 4. Dynamic runner PreCommit Test tasks:
+ *    Generates `<runner>PreCommit` tasks that serialize `beamTestPipelineOptions` (project, tempRoot, runner) as JSON.
+ */
+
+import groovy.json.JsonOutput
+
+// Enable Java compilation, Beam monorepo conventions, and Shadow uber-JAR support.
+plugins {
+  id 'java'
+  id 'org.apache.beam.module'
+  id 'com.gradleup.shadow'
+}
+
+// Configure Java build defaults and module identity for the Beam SQL examples.
+applyJavaNature(
+  exportJavadoc: false,
+  automaticModuleName: 'org.apache.beam.examples.sql',
+)
+// Wire Beam's standard integration test and performance test helpers.
+provideIntegrationTestingDependencies()
+enableJavaPerformanceTesting()
+
+// Human-readable module metadata for Gradle reports and artifact descriptors.
+description = "Apache Beam :: Examples :: Java"
+ext.summary = """Apache Beam SDK provides a simple, Java-based
+interface for processing virtually any size data. This
+artifact includes all Apache Beam Java SDK examples."""
+
+// Reuse shared runner configurations and the dynamic 'execute' task.
+apply from: "$project.rootDir/examples/java/common.gradle"
+
+// Beam SQL extension enables writing SQL queries over PCollections via SqlTransform
+dependencies {
+  implementation enforcedPlatform(library.java.google_cloud_platform_libraries_bom)
+  implementation project(path: ":sdks:java:core", configuration: "shadow")
+  implementation project(":sdks:java:extensions:sql")
+  implementation library.java.slf4j_api
+  runtimeOnly project(path: ":runners:direct-java", configuration: "shadow")
+  runtimeOnly library.java.hadoop_client
+  runtimeOnly library.java.bigdataoss_gcs_connector
+  testImplementation project(path: ":runners:direct-java", configuration: "shadow")
+  testImplementation library.java.hamcrest
+  testImplementation library.java.junit
+  testImplementation library.java.mockito_core
+  testImplementation library.java.testcontainers_gcloud
+
+  // Add dependencies for the PreCommit configurations
+  // For each runner a project level dependency on the examples project.
+  for (String runner : preCommitRunners) {
+    delegate.add(runner + "PreCommit", project(path: ":examples:java", configuration: "testRuntimeMigration"))
+  }
+
+  // Add dependency if requested on command line for runner
+  if (project.hasProperty("runnerDependency")) {
+    runtimeOnly project(path: project.getProperty("runnerDependency"))
+  }
+}
+
+/*
+ * Create a ${runner}PreCommit task for each runner which runs a set
+ * of integration tests for WordCount and WindowedWordCount.
+ */
+// Maps short runner names to their fully qualified Beam runner class names.
+def preCommitRunnerClass = [
+  directRunner: "org.apache.beam.runners.direct.DirectRunner",
+  flinkRunner: "org.apache.beam.runners.flink.TestFlinkRunner",
+  sparkRunner: "org.apache.beam.runners.spark.TestSparkRunner",
+]
+// Allow overriding the GCP project and GCS temp root via Gradle properties.
+def gcpProject = project.findProperty('gcpProject') ?: 'apache-beam-testing'
+def gcsTempRoot = project.findProperty('gcsTempRoot') ?: 'gs://temp-storage-for-end-to-end-tests/'
+
+// Dynamically register one JUnit Test task per runner with pipeline options serialized as JSON.
+for (String runner : preCommitRunners) {
+  tasks.create(name: runner + "PreCommit", type: Test) {
+    def preCommitBeamTestPipelineOptions = [
+       "--project=${gcpProject}",
+       "--tempRoot=${gcsTempRoot}",
+       "--runner=" + preCommitRunnerClass[runner],
+    ]
+    classpath = configurations."${runner}PreCommit"
+    forkEvery 1
+    maxParallelForks 4
+    systemProperty "beamTestPipelineOptions", JsonOutput.toJson(preCommitBeamTestPipelineOptions)
+  }
+}
+
+/* Define a common precommit task which depends on all the individual precommits. */
+task preCommit() {
+  for (String runner : preCommitRunners) {
+    dependsOn runner + "PreCommit"
+  }
+}

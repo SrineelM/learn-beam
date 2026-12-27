@@ -1,0 +1,48 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#  http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+
+# Purpose:
+# Defines the Tour of Beam unit metadata for the "Windowing motivating challenge" coding exercise.
+# Links the learning platform to both the starter challenge task and its reference solution.
+#
+# Concepts / Fields used in this file:
+# 1. sdk:
+#    Lists the Apache Beam SDK languages for which this unit is available.
+# 2. id:
+#    Unique identifier used internally to reference this unit.
+# 3. name:
+#    Human-readable title shown in the Tour of Beam navigation.
+# 4. taskName:
+#    Identifier linking this unit to the starter challenge task.
+# 5. solutionName:
+#    Identifier linking this unit to the reference solution example.
+
+# Supported Apache Beam SDKs for this challenge.
+sdk:
+  - Java
+  - Python
+  - Go
+# Unique identifier for the windowing motivating challenge unit.
+id: windowing-motivating-challenge
+# Display title shown in the course outline.
+name: Windowing motivating challenge
+# Task identifier for the starter exercise.
+taskName: WindowingChallenge
+# Solution identifier for the completed reference answer.
+solutionName: WindowingSolution

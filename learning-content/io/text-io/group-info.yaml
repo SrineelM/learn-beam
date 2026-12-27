@@ -1,0 +1,52 @@
+ #
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#  http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+
+# Purpose:
+# Defines the Tour of Beam group metadata for the "TextIO" lesson group under the IO module.
+# Specifies the supported SDKs, difficulty, group identifier, title, and ordered child units.
+#
+# Concepts / Fields used in this file:
+# 1. sdk:
+#    Lists the Apache Beam SDK languages for which this group is available.
+# 2. complexity:
+#    Difficulty tier of the group (BASIC, MEDIUM, or ADVANCED).
+# 3. id:
+#    Unique identifier used internally to reference this group.
+# 4. name:
+#    Human-readable group title shown in the Tour of Beam navigation.
+# 5. content:
+#    Ordered list of child unit directory names belonging to this group.
+
+# Supported Apache Beam SDKs for this group.
+sdk:
+  - Java
+  - Python
+  - Go
+# Difficulty level for learners.
+complexity: MEDIUM
+# Unique identifier for the TextIO group.
+id: textIO
+# Display title shown in the course outline.
+name: TextIO
+# Ordered child units covering local and Google Cloud Storage text IO.
+content:
+- text-io-local-read
+- text-io-local-write
+- text-io-gcs-read
+- text-io-gcs-write

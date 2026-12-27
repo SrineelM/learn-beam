@@ -1,0 +1,119 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.beam.examples.complete.datatokenization.transforms.io;
+
+import com.google.api.services.bigquery.model.TableRow;
+import com.google.api.services.bigquery.model.TableSchema;
+import java.io.IOException;
+import org.apache.beam.examples.complete.datatokenization.utils.FailsafeElement;
+import org.apache.beam.sdk.io.gcp.bigquery.BigQueryInsertError;
+import org.apache.beam.sdk.io.gcp.bigquery.BigQueryUtils;
+import org.apache.beam.sdk.io.gcp.bigquery.InsertRetryPolicy;
+import org.apache.beam.sdk.io.gcp.bigquery.WriteResult;
+import org.apache.beam.sdk.transforms.DoFn;
+import org.apache.beam.sdk.transforms.DoFn.Element;
+import org.apache.beam.sdk.transforms.DoFn.OutputReceiver;
+import org.apache.beam.sdk.transforms.ParDo;
+import org.apache.beam.sdk.values.PCollection;
+import org.apache.beam.sdk.values.Row;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/*
+ * Purpose:
+ * Provides helper logic to write schema-backed Beam Rows into Google BigQuery via streaming inserts.
+ * Beginners learn how to convert Rows to TableRows, configure BigQueryIO retry policies, and wrap insert errors for dead-lettering.
+ *
+ * Apache Beam concepts used in this file:
+ * 1. BigQueryIO.writeTableRows() and STREAMING_INSERTS:
+ *    Writes TableRow records into BigQuery with CREATE_IF_NEEDED, WRITE_APPEND, and transient-error retries.
+ * 2. WriteResult:
+ *    Captures failed insert rows and extended error details so the caller can route them to a dead-letter table.
+ * 3. BigQueryUtils.toTableRow() inside DoFn:
+ *    Converts a typed Beam Row into a BigQuery TableRow before writing.
+ */
+/** The {@link TokenizationBigQueryIO} class for writing data from template to BigQuery. */
+public class TokenizationBigQueryIO {
+
+  /** Logger for class. */
+  private static final Logger LOG = LoggerFactory.getLogger(TokenizationBigQueryIO.class);
+
+  // Converts Beam Rows to BigQuery TableRows and writes via STREAMING_INSERTS.
+  // retryTransientErrors() retries temporary API errors; permanent failures surface in WriteResult.
+  /*
+   * Converts input Beam Rows to TableRows and writes them to BigQuery using STREAMING_INSERTS,
+   * returning the WriteResult so failed rows can be routed to a dead-letter table.
+   */
+  public static WriteResult write(
+      PCollection<Row> input, String bigQueryTableName, TableSchema schema) {
+    return input
+        .apply("RowToTableRow", ParDo.of(new RowToTableRowFn()))
+        .apply(
+            "WriteSuccessfulRecords",
+            org.apache.beam.sdk.io.gcp.bigquery.BigQueryIO.writeTableRows()
+                .withCreateDisposition(
+                    org.apache.beam.sdk.io.gcp.bigquery.BigQueryIO.Write.CreateDisposition
+                        .CREATE_IF_NEEDED)
+                .withWriteDisposition(
+                    org.apache.beam.sdk.io.gcp.bigquery.BigQueryIO.Write.WriteDisposition
+                        .WRITE_APPEND)
+                .withExtendedErrorInfo()
+                .withMethod(
+                    org.apache.beam.sdk.io.gcp.bigquery.BigQueryIO.Write.Method.STREAMING_INSERTS)
+                .withFailedInsertRetryPolicy(InsertRetryPolicy.retryTransientErrors())
+                .withSchema(schema)
+                .to(bigQueryTableName));
+  }
+
+  /**
+   * Method to wrap a {@link BigQueryInsertError} into a {@link FailsafeElement}.
+   *
+   * @param insertError BigQueryInsert error.
+   * @return FailsafeElement object.
+   */
+  public static FailsafeElement<String, String> wrapBigQueryInsertError(
+      BigQueryInsertError insertError) {
+
+    FailsafeElement<String, String> failsafeElement;
+    try {
+
+      failsafeElement =
+          FailsafeElement.of(
+              insertError.getRow().toPrettyString(), insertError.getRow().toPrettyString());
+      failsafeElement.setErrorMessage(insertError.getError().toPrettyString());
+
+    } catch (IOException e) {
+      TokenizationBigQueryIO.LOG.error("Failed to wrap BigQuery insert error.");
+      throw new RuntimeException(e);
+    }
+    return failsafeElement;
+  }
+
+  /**
+   * The {@link RowToTableRowFn} class converts a row to tableRow using {@link
+   * BigQueryUtils#toTableRow()}.
+   */
+  public static class RowToTableRowFn extends DoFn<Row, TableRow> {
+
+    // BigQueryUtils.toTableRow() converts a schema-backed Beam Row into a BigQuery TableRow.
+    @ProcessElement
+    public void processElement(@Element Row row, OutputReceiver<TableRow> receiver) {
+      receiver.output(BigQueryUtils.toTableRow(row));
+    }
+  }
+}

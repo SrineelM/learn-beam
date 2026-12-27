@@ -1,0 +1,80 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * License); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an AS IS BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * Purpose:
+ * Upstream Beam monorepo Gradle build script for Java multi-language (cross-language) pipeline examples.
+ * Teaches beginners how Beam uses the ExpansionService and portability runners to invoke Python transforms from Java pipelines.
+ *
+ * Gradle / Apache Beam concepts used in this file:
+ * 1. application plugin & mainClassName:
+ *    Configures the default executable entry point as Beam's `ExpansionService` for cross-language transform expansion.
+ * 2. ExpansionService (`:sdks:java:expansion-service`):
+ *    Starts a gRPC service that translates and expands transforms across SDKs (e.g., Java calling Python).
+ * 3. Portability & runner runtime dependencies:
+ *    Includes DirectRunner, DataflowRunner, and `:runners:portability:java` for cross-language execution.
+ * 4. JavaExec tasks (`pythonDataframeWordCount`, `sklearnMinstClassification`):
+ *    Provide ready-to-run Gradle commands for specific Java-plus-Python example pipelines.
+ */
+
+// Apply Beam's module conventions and Gradle's application plugin for running ExpansionService.
+apply plugin: 'org.apache.beam.module'
+apply plugin: 'application'
+// Starts the Java ExpansionService so Python/Go pipelines can invoke Java transforms cross-language
+mainClassName = "org.apache.beam.sdk.expansion.service.ExpansionService"
+
+// Configure Java module defaults; disable shadow JAR validation because this module aggregates cross-language artifacts.
+applyJavaNature(
+        automaticModuleName: 'org.apache.beam.examples.multilanguage',
+        exportJavadoc: false,
+        validateShadowJar: false,
+        shadowClosure: {},
+)
+// Wire Beam's standard integration testing dependencies.
+provideIntegrationTestingDependencies()
+
+// Human-readable module metadata for Gradle reports and artifact descriptors.
+description = "Apache Beam :: Examples :: Multi Language"
+ext.summary = "Java Classes for Multi-language Examples"
+
+// Core Beam SDK, ExpansionService, and runner dependencies for multi-language execution.
+dependencies {
+    implementation library.java.guava
+    implementation project(path: ":sdks:java:core", configuration: "shadow")
+    runtimeOnly project(path: ":examples:java")
+    runtimeOnly project(path: ":runners:direct-java", configuration: "shadow")
+    runtimeOnly project(path: ":runners:google-cloud-dataflow-java")
+    runtimeOnly project(path: ":runners:portability:java")
+    implementation project(":sdks:java:expansion-service")
+    permitUnusedDeclared project(":sdks:java:expansion-service") // BEAM-11761
+}
+
+// Runs a Java WordCount pipeline that delegates processing to a Python DataframeTransform.
+task pythonDataframeWordCount(type: JavaExec) {
+    description "Run the Java word count example using external Python DataframeTransform"
+    mainClass = "org.apache.beam.examples.multilanguage.PythonDataframeWordCount"
+    classpath = sourceSets.main.runtimeClasspath
+}
+
+// Runs a Java pipeline that performs MNIST digit classification using a Python scikit-learn transform.
+task sklearnMinstClassification(type: JavaExec) {
+    description "Run the Java pipeline that performns image classification on handwritten digits from the MNIST database"
+    mainClass = "org.apache.beam.examples.multilanguage.SklearnMnistClassification"
+    classpath = sourceSets.main.runtimeClasspath
+}
+

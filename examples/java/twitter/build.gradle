@@ -1,0 +1,127 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * License); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an AS IS BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * Purpose:
+ * Upstream Beam monorepo Gradle build script for the Twitter stream generator Java example module.
+ * Teaches beginners how to add external streaming client libraries (`twitter4j`) and configure runner pre-commit and JavaExec tasks.
+ *
+ * Gradle / Apache Beam concepts used in this file:
+ * 1. plugins (java, org.apache.beam.module, shadow):
+ *    Applies standard Java compilation, Beam build conventions, and fat/uber JAR packaging support.
+ * 2. Custom runner configurations (`directRunnerPreCommit`, `flinkRunnerPreCommit`):
+ *    Isolates runner-specific test classpaths for local DirectRunner and FlinkRunner validation.
+ * 3. External streaming client dependencies (`twitter4j-stream`, `twitter4j-core`):
+ *    Provides the client library used to ingest live tweet streams for sample pipelines.
+ * 4. execute (JavaExec):
+ *    Convenience task targeting `TwitterStream` using the module's runtime classpath.
+ */
+
+import groovy.json.JsonOutput
+
+// Enable Java compilation, Beam monorepo conventions, and Shadow uber-JAR support.
+plugins {
+    id 'java'
+    id 'org.apache.beam.module'
+    id 'com.gradleup.shadow'
+}
+
+// Configure Java build defaults and module identity for the Twitter stream generator example.
+applyJavaNature(
+        exportJavadoc: false,
+        automaticModuleName: 'org.apache.beam.examples.twitterstreamgenerator',
+)
+// Wire Beam's standard integration test and performance test helpers.
+provideIntegrationTestingDependencies()
+enableJavaPerformanceTesting()
+
+// Human-readable module metadata for Gradle reports and artifact descriptors.
+description = "Apache Beam :: Examples :: Java :: Twitter "
+ext.summary = """Apache Beam SDK provides a simple, Java-based
+interface for processing virtually any size data. This
+artifact includes all Apache Beam Java SDK examples."""
+
+/** Define the list of runners which execute a precommit test.
+ * Some runners are run from separate projects, see the preCommit task below
+ * for details.
+ */
+def preCommitRunners = ["directRunner", "flinkRunner"]
+for (String runner : preCommitRunners) {
+    configurations.create(runner + "PreCommit")
+}
+
+// Core Beam SDK, Twitter4J streaming dependencies, DirectRunner, and test libraries.
+dependencies {
+    implementation enforcedPlatform(library.java.google_cloud_platform_libraries_bom)
+    implementation project(path: ":sdks:java:core", configuration: "shadow")
+    implementation library.java.joda_time
+    implementation library.java.slf4j_api
+    runtimeOnly project(path: ":runners:direct-java", configuration: "shadow")
+    implementation ("org.twitter4j:twitter4j-stream:4.0.7")
+    implementation ("org.twitter4j:twitter4j-core:4.0.7")
+    testImplementation project(path: ":runners:direct-java", configuration: "shadow")
+    testImplementation library.java.hamcrest
+    testImplementation library.java.junit
+    testImplementation library.java.mockito_core
+    testImplementation library.java.testcontainers_gcloud
+
+    // Add dependencies for the PreCommit configurations
+    // For each runner a project level dependency on the examples project.
+    for (String runner : preCommitRunners) {
+        delegate.add(runner + "PreCommit", project(":examples:java:twitter"))
+        delegate.add(runner + "PreCommit", project(path: ":examples:java:twitter", configuration: "testRuntimeMigration"))
+    }
+    directRunnerPreCommit project(path: ":runners:direct-java", configuration: "shadow")
+    flinkRunnerPreCommit project(":runners:flink:${project.ext.latestFlinkVersion}")
+}
+
+/*
+ * Create a ${runner}PreCommit task for each runner which runs a set
+ * of integration tests for WordCount and WindowedWordCount.
+ */
+// Maps short runner names to their fully qualified Beam runner class names.
+def preCommitRunnerClass = [
+        directRunner: "org.apache.beam.runners.direct.DirectRunner",
+        flinkRunner: "org.apache.beam.runners.flink.TestFlinkRunner",
+]
+
+// Register one JUnit Test task per runner with its runner class serialized into beamTestPipelineOptions.
+for (String runner : preCommitRunners) {
+    tasks.create(name: runner + "PreCommit", type: Test) {
+        def preCommitBeamTestPipelineOptions = [
+                "--runner=" + preCommitRunnerClass[runner],
+        ]
+        classpath = configurations."${runner}PreCommit"
+        forkEvery 1
+        maxParallelForks 4
+        systemProperty "beamTestPipelineOptions", JsonOutput.toJson(preCommitBeamTestPipelineOptions)
+    }
+}
+
+/* Define a common precommit task which depends on all the individual precommits. */
+task preCommit() {
+    for (String runner : preCommitRunners) {
+        dependsOn runner + "PreCommit"
+    }
+}
+
+// Run the Twitter stream generator example locally using Gradle
+task execute (type:JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = "org.apache.beam.examples.twitterstreamgenerator.TwitterStream"
+}

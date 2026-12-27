@@ -1,0 +1,184 @@
+/*
+ * Standalone Apache Beam Java Learning Build (Gradle 9 + JDK 17/21/25).
+ * Replaces pom.xml and compiles examples/java/src/{main,test}/java using
+ * official Apache Beam artifacts published on Maven Central.
+ *
+ * Source examples: https://github.com/apache/beam/tree/master (Apache License 2.0)
+ * Generated with AI assistance strictly for local educational use.
+ */
+
+/*
+ * Purpose:
+ * Defines the standalone Gradle build that compiles and runs Apache Beam Java examples locally using Maven Central artifacts.
+ * Teaches beginners how to wire Beam core SDK, DirectRunner, extensions, source sets, Java 17 compilation flags, and custom run tasks.
+ *
+ * Gradle / Apache Beam concepts used in this file:
+ * 1. plugins & ext:
+ *    Enables standard Java compilation/testing tasks and centralizes shared dependency version variables.
+ * 2. repositories & dependencies:
+ *    Resolves official Beam artifacts, I/O connectors, and transitive dependencies from Maven Central and Confluent's Maven repo.
+ * 3. DirectRunner (runtimeOnly):
+ *    The local in-process Beam runner required at runtime to execute pipelines without a distributed cluster.
+ * 4. sourceSets:
+ *    Maps Gradle's main and test source directories to examples/java while excluding niche or incompatible example files.
+ * 5. JavaCompile & Test task configuration:
+ *    Targets Java 17 bytecode with forked javac and adds JVM module-open flags needed by Beam/JUnit on newer JDKs.
+ * 6. Custom tasks (writeBeamClasspath, runExample):
+ *    Automates classpath export for PowerShell helper scripts and provides a CLI shortcut for running any example main class.
+ */
+
+// Apply Gradle's core Java plugin for compiling, testing, and packaging JVM code.
+plugins {
+    id 'java'
+}
+
+// Maven coordinates (group and version) identifying this learning project.
+group = 'org.apache.beam.learn'
+version = '1.0.0'
+
+// Shared extra properties for keeping dependency versions consistent across declarations.
+ext {
+    // Bump this to use a newer published Apache Beam release from Maven Central
+    beamVersion = '2.65.0'
+    slf4jVersion = '2.0.16'
+    junitVersion = '4.13.2'
+}
+
+// External Maven repositories where Gradle downloads declared dependencies.
+repositories {
+    mavenCentral()
+    // Needed for Confluent transitive dependencies pulled by beam-sdks-java-io-kafka
+    maven {
+        url = uri('https://packages.confluent.io/maven/')
+    }
+}
+
+// Project dependencies grouped by Beam core, extensions/IO, logging, utilities, and testing.
+dependencies {
+    // Core Apache Beam Java SDK
+    implementation "org.apache.beam:beam-sdks-java-core:${beamVersion}"
+
+    // Local in-process runner (DirectRunner) for learning and testing
+    runtimeOnly "org.apache.beam:beam-runners-direct-java:${beamVersion}"
+
+    // Beam SQL (SqlTransform), Avro, Kafka, GCP (BigQuery / Pub/Sub / GCS), RequestResponseIO
+    implementation "org.apache.beam:beam-sdks-java-extensions-sql:${beamVersion}"
+    implementation "org.apache.beam:beam-sdks-java-extensions-avro:${beamVersion}"
+    implementation "org.apache.beam:beam-sdks-java-io-kafka:${beamVersion}"
+    // Explicit kafka-clients needed at compile time by KafkaStreaming & KafkaWordCountJson
+    implementation 'org.apache.kafka:kafka-clients:3.9.0'
+    implementation "org.apache.beam:beam-sdks-java-io-google-cloud-platform:${beamVersion}"
+    implementation "org.apache.beam:beam-sdks-java-io-rrio:${beamVersion}"
+
+    // Logging binding so LogOutput / LOG.info() prints directly to your terminal
+    implementation "org.slf4j:slf4j-simple:${slf4jVersion}"
+
+    // Common utility libraries used across the Beam examples
+    implementation 'org.apache.commons:commons-csv:1.12.0'
+    implementation 'joda-time:joda-time:2.13.0'
+    // Used by BigQueryMyData.java and snippet utilities
+    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'com.google.api.grpc:proto-google-cloud-language-v1:1.81.4'
+    compileOnly 'com.github.spotbugs:spotbugs-annotations:4.8.6'
+
+    // Required on the runtime classpath by Beam PipelineOptionsFactory scanning
+    // TestPipelineOptions / SerializableMatcher
+    implementation "junit:junit:${junitVersion}"
+    implementation 'org.hamcrest:hamcrest:3.0'
+
+    testImplementation 'org.mockito:mockito-core:5.14.2'
+}
+
+// Point Gradle at the existing examples/java sources (and keep niche/newer-API files excluded)
+// Overrides the default src/main/java and src/test/java layout so this root build reuses upstream example paths.
+sourceSets {
+    // Main application sources compiled into the primary classpath.
+    main {
+        java {
+            srcDirs = ['examples/java/src/main/java']
+            exclude 'org/apache/beam/examples/complete/kafkatopubsub/**'
+            exclude 'org/apache/beam/examples/complete/datatokenization/**'
+            exclude 'org/apache/beam/examples/multilanguage/**'
+            exclude 'org/apache/beam/examples/subprocess/**'
+            exclude 'org/apache/beam/examples/KafkaWordCountAvro.java'
+            exclude 'org/apache/beam/examples/KafkaPassengerCountJson.java'
+            exclude 'org/apache/beam/examples/BatchElementsExample.java'
+            exclude 'org/apache/beam/examples/RateLimitedPubSubReader.java'
+            exclude 'org/apache/beam/examples/RateLimiterSimple.java'
+            exclude 'org/apache/beam/examples/cookbook/BigQueryStreamingTornadoes.java'
+            exclude 'org/apache/beam/examples/snippets/Snippets.java'
+        }
+    }
+    // Unit test sources and test resource files (e.g., sample input text files).
+    test {
+        java {
+            srcDirs = ['examples/java/src/test/java']
+            exclude 'org/apache/beam/examples/complete/kafkatopubsub/**'
+            exclude 'org/apache/beam/examples/complete/datatokenization/**'
+            exclude 'org/apache/beam/examples/subprocess/**'
+            exclude 'org/apache/beam/examples/snippets/SnippetsTest.java'
+        }
+        resources {
+            srcDirs = ['examples/java/src/test/resources']
+        }
+    }
+}
+
+// Compile targeting Java 17 bytecode with forked javac + -proc:none
+// to avoid the JDK 25 in-process compiler NPE (this.hashes is null)
+// configureEach configures tasks lazily only when Gradle needs them.
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+    options.fork = true
+    options.compilerArgs << '-proc:none'
+}
+
+// Pass JDK 25 opens/native-access flags to JUnit tests (TestPipeline + PAssert)
+// Opens internal JDK packages for reflective serialization/inspection used by Beam tests.
+tasks.withType(Test).configureEach {
+    jvmArgs(
+        '--add-opens=java.base/java.lang=ALL-UNNAMED',
+        '--add-opens=java.base/java.util=ALL-UNNAMED',
+        '--add-opens=java.base/java.nio=ALL-UNNAMED',
+        '--add-opens=java.base/sun.nio.ch=ALL-UNNAMED',
+        '--add-opens=java.base/java.lang.invoke=ALL-UNNAMED',
+        '--enable-native-access=ALL-UNNAMED'
+    )
+}
+
+// Writes the resolved runtime classpath to .beam-classpath.txt for run-learning.ps1
+// Declaring inputs/outputs lets Gradle skip regenerating the file when dependencies have not changed.
+tasks.register('writeBeamClasspath') {
+    group = 'Learning'
+    description = 'Writes the resolved runtime classpath to .beam-classpath.txt for run-learning.ps1'
+    def outFile = layout.projectDirectory.file('.beam-classpath.txt')
+    inputs.files(configurations.runtimeClasspath)
+    outputs.file(outFile)
+    doLast {
+        outFile.asFile.text = configurations.runtimeClasspath.asPath
+    }
+}
+
+// Convenience task to run any compiled examples/java pipeline:
+//   gradle runExample -PmainClass=org.apache.beam.examples.KeysExample
+//   gradle runExample -PmainClass=org.apache.beam.examples.WordCount -Pexec.args="--inputFile=examples/java/src/test/resources/testInput.txt --output=build/wordcount-out"
+// JavaExec launches a JVM process with the project's runtime classpath and optional CLI arguments.
+tasks.register('runExample', JavaExec) {
+    group = 'Learning'
+    description = 'Runs any examples/java main class using DirectRunner'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = project.findProperty('mainClass') ?: 'org.apache.beam.examples.KeysExample'
+    jvmArgs(
+        '--add-opens=java.base/java.lang=ALL-UNNAMED',
+        '--add-opens=java.base/java.util=ALL-UNNAMED',
+        '--add-opens=java.base/java.nio=ALL-UNNAMED',
+        '--add-opens=java.base/sun.nio.ch=ALL-UNNAMED',
+        '--add-opens=java.base/java.lang.invoke=ALL-UNNAMED',
+        '--enable-native-access=ALL-UNNAMED'
+    )
+    def execArgs = project.findProperty('exec.args')
+    if (execArgs) {
+        args execArgs.toString().split(/\s+/)
+    }
+}

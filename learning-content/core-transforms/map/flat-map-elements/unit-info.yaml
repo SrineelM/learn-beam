@@ -1,0 +1,41 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#  http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Purpose:
+# Defines Tour of Beam metadata for the FlatMap elements learning unit.
+# It tells the platform which SDKs, difficulty level, and runnable task belong to this lesson.
+#
+# Concepts / Fields used in this file:
+# 1. sdk: Apache Beam language SDKs that support this unit (Java and Python only here).
+# 2. id: Unique identifier used to reference this unit in its group config.
+# 3. name: Human-readable title displayed in the learning UI.
+# 4. taskName: Identifier linking this unit to its executable coding task.
+# 5. complexity: Difficulty badge shown to learners (BASIC, MEDIUM, or ADVANCED).
+
+# Supported Apache Beam SDK implementations for this unit.
+sdk:
+  - Java
+  - Python
+# Unique identifier for the FlatMap elements unit.
+id: flat-map-elements
+# Display title shown in the Tour of Beam navigation.
+name: FlatMap elements
+# Name of the runnable task associated with this unit.
+taskName: flat-map-elements
+# Intermediate difficulty rating.
+complexity: MEDIUM

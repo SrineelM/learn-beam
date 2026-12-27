@@ -1,0 +1,106 @@
+# ==============================================================================
+# .gitignore for learn-beam
+# Prevents build outputs, local caches, IDE metadata, secrets, and temporary
+# pipeline outputs from being committed to Git.
+# ==============================================================================
+
+# --- Project-local Apache Beam runner script artifacts (run-learning.ps1) ---
+.beam-run-classes/
+.beam-classpath.txt
+
+# --- Gradle ---
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+# --- Java / Maven ---
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+*.log
+hs_err_pid*
+replay_pid*
+
+# --- Local pipeline outputs & temporary data ---
+out/
+output/
+tmp/
+*.tmp
+*.bak
+*.swp
+*.swo
+
+# --- Environment variables & secrets (GCP / Kafka / API keys) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+credentials.json
+service-account*.json
+application_default_credentials.json
+
+# --- Python (for learning-content/ and examples/ Python tracks) ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+*.egg-info/
+dist/
+
+# --- Go (for learning-content/ and examples/ Go tracks) ---
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+go.work
+
+# --- IDEs & Editors ---
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# VS Code
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Eclipse
+.project
+.classpath
+.settings/
+
+# --- Operating System files ---
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Linux
+*~
+.directory

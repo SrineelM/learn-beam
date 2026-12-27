@@ -1,0 +1,186 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.beam.examples.complete;
+
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import org.apache.beam.examples.complete.AutoComplete.CompletionCandidate;
+import org.apache.beam.examples.complete.AutoComplete.ComputeTopCompletions;
+import org.apache.beam.sdk.testing.PAssert;
+import org.apache.beam.sdk.testing.TestPipeline;
+import org.apache.beam.sdk.transforms.Create;
+import org.apache.beam.sdk.transforms.Filter;
+import org.apache.beam.sdk.transforms.windowing.SlidingWindows;
+import org.apache.beam.sdk.transforms.windowing.Window;
+import org.apache.beam.sdk.values.KV;
+import org.apache.beam.sdk.values.PCollection;
+import org.apache.beam.sdk.values.TimestampedValue;
+import org.joda.time.Duration;
+import org.joda.time.Instant;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+
+/** Tests of AutoComplete. */
+/*
+ * Purpose: Unit tests the AutoComplete ComputeTopCompletions transform in global and sliding windows.
+ * Beginners learn parameterized JUnit tests, TestPipeline, Create.timestamped, and PAssert.
+ *
+ * Apache Beam concepts used in this file:
+ * 1. TestPipeline:
+ *    A JUnit @Rule that constructs and runs a small in-memory pipeline per test method.
+ * 2. Create & Create.timestamped:
+ *    Seeds test PCollections with plain strings or TimestampedValue elements for window tests.
+ * 3. SlidingWindows:
+ *    Assigns elements to overlapping time windows so top completions are computed per window.
+ * 4. PAssert:
+ *    Declares order-independent assertions (containsInAnyOrder) verified when the pipeline runs.
+ */
+@RunWith(Parameterized.class)
+public class AutoCompleteTest implements Serializable {
+  private boolean recursive;
+
+  // Marked transient because the test class is Serializable for Beam lambdas/DoFns.
+  @Rule public transient TestPipeline p = TestPipeline.create();
+
+  public AutoCompleteTest(Boolean recursive) {
+    this.recursive = recursive;
+  }
+
+  // Runs every test method twice: once with recursive=true and once with recursive=false.
+  @Parameterized.Parameters
+  public static Collection<Object[]> testRecursive() {
+    return Arrays.asList(new Object[][] {{true}, {false}});
+  }
+
+  /*
+   * Tests top-2 prefix completions over a small word list, filtering to prefixes of length <= 2.
+   */
+  @Test
+  public void testAutoComplete() {
+    List<String> words =
+        Arrays.asList(
+            "apple",
+            "apple",
+            "apricot",
+            "banana",
+            "blackberry",
+            "blackberry",
+            "blackberry",
+            "blueberry",
+            "blueberry",
+            "cherry");
+
+    // Seed an in-memory PCollection with sample words.
+    PCollection<String> input = p.apply(Create.of(words));
+
+    PCollection<KV<String, List<CompletionCandidate>>> output =
+        input
+            .apply(new ComputeTopCompletions(2, recursive))
+            .apply(Filter.by(element -> element.getKey().length() <= 2));
+
+    // Verify top completions per prefix regardless of element ordering.
+    PAssert.that(output)
+        .containsInAnyOrder(
+            KV.of("a", parseList("apple:2", "apricot:1")),
+            KV.of("ap", parseList("apple:2", "apricot:1")),
+            KV.of("b", parseList("blackberry:3", "blueberry:2")),
+            KV.of("ba", parseList("banana:1")),
+            KV.of("bl", parseList("blackberry:3", "blueberry:2")),
+            KV.of("c", parseList("cherry:1")),
+            KV.of("ch", parseList("cherry:1")));
+    // Run the pipeline and block until PAssert checks finish.
+    p.run().waitUntilFinish();
+  }
+
+  /*
+   * Tests top-2 completions on a minimal overlapping-prefix dataset ("x", "xy", "xyz").
+   */
+  @Test
+  public void testTinyAutoComplete() {
+    List<String> words = Arrays.asList("x", "x", "x", "xy", "xy", "xyz");
+
+    PCollection<String> input = p.apply(Create.of(words));
+
+    PCollection<KV<String, List<CompletionCandidate>>> output =
+        input.apply(new ComputeTopCompletions(2, recursive));
+
+    PAssert.that(output)
+        .containsInAnyOrder(
+            KV.of("x", parseList("x:3", "xy:2")),
+            KV.of("xy", parseList("xy:2", "xyz:1")),
+            KV.of("xyz", parseList("xyz:1")));
+    p.run().waitUntilFinish();
+  }
+
+  /*
+   * Tests ComputeTopCompletions inside 2ms sliding windows using explicit event timestamps.
+   */
+  @Test
+  public void testWindowedAutoComplete() {
+    List<TimestampedValue<String>> words =
+        Arrays.asList(
+            TimestampedValue.of("xA", new Instant(1)),
+            TimestampedValue.of("xA", new Instant(1)),
+            TimestampedValue.of("xB", new Instant(1)),
+            TimestampedValue.of("xB", new Instant(2)),
+            TimestampedValue.of("xB", new Instant(2)));
+
+    // Create.timestamped(...) attaches explicit event timestamps for deterministic windowing tests.
+    PCollection<String> input = p.apply(Create.timestamped(words));
+
+    PCollection<KV<String, List<CompletionCandidate>>> output =
+        input
+            .apply(Window.into(SlidingWindows.of(Duration.millis(2))))
+            .apply(new ComputeTopCompletions(2, recursive));
+
+    // Assert results across all sliding windows (each window produces its own top-2 per prefix).
+    PAssert.that(output)
+        .containsInAnyOrder(
+            // Window [0, 2)
+            KV.of("x", parseList("xA:2", "xB:1")),
+            KV.of("xA", parseList("xA:2")),
+            KV.of("xB", parseList("xB:1")),
+
+            // Window [1, 3)
+            KV.of("x", parseList("xB:3", "xA:2")),
+            KV.of("xA", parseList("xA:2")),
+            KV.of("xB", parseList("xB:3")),
+
+            // Window [2, 3)
+            KV.of("x", parseList("xB:2")),
+            KV.of("xB", parseList("xB:2")));
+    p.run().waitUntilFinish();
+  }
+
+  /*
+   * Helper converting "word:count" strings into CompletionCandidate objects for assertions.
+   */
+  private static List<CompletionCandidate> parseList(String... entries) {
+    List<CompletionCandidate> all = new ArrayList<>();
+    for (String s : entries) {
+      String[] countValue = s.split(":", -1);
+      all.add(new CompletionCandidate(countValue[0], Integer.parseInt(countValue[1])));
+    }
+    return all;
+  }
+}

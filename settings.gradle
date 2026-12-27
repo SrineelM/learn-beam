@@ -1,0 +1,17 @@
+/*
+ * Purpose:
+ * Configures the root project name for the standalone Gradle 9 learn-beam-java build.
+ * Teaches beginners how Gradle identifies the top-level project and why upstream subprojects are not included.
+ *
+ * Gradle / Apache Beam concepts used in this file:
+ * 1. settings.gradle:
+ *    The Gradle initialization script evaluated before any build.gradle to define the project hierarchy and name.
+ * 2. rootProject.name:
+ *    Sets the logical name of the root Gradle project instead of defaulting to the directory name.
+ */
+
+// Standalone Gradle 9 root settings for learn-beam-java.
+// Note: The upstream examples/**/*.gradle files use Beam's internal monorepo plugin
+// (org.apache.beam.module) and are kept only as annotated architectural references.
+// Explicitly names the root project so build outputs and IDE imports use a stable identifier.
+rootProject.name = 'learn-beam-java'
